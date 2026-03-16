@@ -12,12 +12,17 @@
 // =============================================================================
 
 import type React from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, Link } from 'react-router-dom';
 import { Toaster } from '@/components/ui/sonner';
 import { Home, Building2 } from 'lucide-react';
 import { HomePage } from '@/pages/HomePage';
 import { NewPropertyPage } from '@/pages/NewPropertyPage';
 import { PropertyDetailPage } from '@/pages/PropertyDetailPage';
+import { useCompare } from '@/hooks/useCompare';
+import { ComparePage } from '@/pages/ComparePage';
+import { filterProperties, deleteProperty, initializeWithSampleData } from '@/lib/storage';
+import type { Property } from '@/types/property';
 
 /**
  * Componente principal de la aplicación.
@@ -28,6 +33,26 @@ import { PropertyDetailPage } from '@/pages/PropertyDetailPage';
  * - Footer con créditos
  */
 function App(): React.ReactElement {
+  const [properties, setProperties] = useState<Property[]>([]);
+  const compare = useCompare();
+
+  const loadProperties = useCallback(() => {
+    setProperties(filterProperties({}));
+  }, []);
+
+  useEffect(() => {
+    initializeWithSampleData();
+    const timer = setTimeout(loadProperties, 300);
+    return () => clearTimeout(timer);
+  }, [loadProperties]);
+
+  const handleDelete = (id: string): void => {
+    if (window.confirm('¿Estás seguro de eliminar esta propiedad?')) {
+      deleteProperty(id);
+      compare.remove(id);
+      loadProperties();
+    }
+  };
   return (
     <>
       {/* Toaster para notificaciones - fuera del layout para evitar problemas de z-index */}
@@ -67,13 +92,32 @@ function App(): React.ReactElement {
         <main className="flex-1">
           <Routes>
             {/* Página principal - Lista de propiedades */}
-            <Route path="/" element={<HomePage />} />
+            <Route
+              path="/"
+              element={
+                <HomePage
+                  properties={properties}
+                  onDelete={handleDelete}
+                  compare={compare}
+                />
+              }
+            />
 
             {/* Página para crear nueva propiedad */}
             <Route path="/new" element={<NewPropertyPage />} />
 
             {/* Página de detalle de propiedad */}
             <Route path="/property/:id" element={<PropertyDetailPage />} />
+            <Route
+              path="/compare"
+              element={
+                <ComparePage
+                  properties={properties}
+                  selectedIds={compare.selectedIds}
+                  onRemove={compare.remove}
+                />
+              }
+            />
 
             {/* Ruta 404 - Página no encontrada */}
             <Route

@@ -14,7 +14,7 @@
 import type React from 'react';
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, Search, X, GitCompareArrows } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -25,7 +25,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { PropertyCard } from '@/components/PropertyCard';
-import { filterProperties, deleteProperty, initializeWithSampleData } from '@/lib/storage';
+import { initializeWithSampleData } from '@/lib/storage';
+import { CompareButton } from '@/components/CompareButton';
+import type { useCompare } from '@/hooks/useCompare';
 import type { Property, PropertyFilters } from '@/types/property';
 import {
   PROPERTY_TYPES,
@@ -37,14 +39,19 @@ import {
 /**
  * Página principal con lista de propiedades y filtros.
  */
-export function HomePage(): React.ReactElement {
+interface HomePageProps {
+  properties: Property[];
+  onDelete: (id: string) => void;
+  compare: ReturnType<typeof useCompare>;
+}
+
+export function HomePage({ properties, onDelete, compare }: HomePageProps): React.ReactElement {
   // =========================================================================
   // ESTADO
   // =========================================================================
   // - properties: Lista de propiedades filtradas
   // - filters: Criterios de búsqueda actuales
   // =========================================================================
-  const [properties, setProperties] = useState<Property[]>([]);
   const [filters, setFilters] = useState<PropertyFilters>({});
 
   // =========================================================================
@@ -53,10 +60,6 @@ export function HomePage(): React.ReactElement {
   // useCallback memoriza la función para evitar recrearla en cada render.
   // Esto es importante cuando la función se pasa como dependencia de useEffect.
   // =========================================================================
-  const loadProperties = useCallback(() => {
-    const filtered = filterProperties(filters);
-    setProperties(filtered);
-  }, [filters]);
 
   // =========================================================================
   // EFECTOS
@@ -66,17 +69,7 @@ export function HomePage(): React.ReactElement {
   // 1. Inicializar datos de ejemplo si no hay datos
   // 2. Cargar propiedades cuando cambian los filtros
   // =========================================================================
-  useEffect(() => {
-    // Inicializar con datos de ejemplo si está vacío
-    initializeWithSampleData();
 
-    // Pequeño delay para asegurar que los datos se cargaron
-    const timer = setTimeout(() => {
-      loadProperties();
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [loadProperties]);
 
   // =========================================================================
   // HANDLERS
@@ -98,16 +91,23 @@ export function HomePage(): React.ReactElement {
   const handleClearFilters = (): void => {
     setFilters({});
   };
-
-  /**
-   * Elimina una propiedad.
-   */
-  const handleDelete = (id: string): void => {
-    if (window.confirm('¿Estás seguro de eliminar esta propiedad?')) {
-      deleteProperty(id);
-      loadProperties();
-    }
-  };
+// Se realiza el filtrado
+const visibleProperties = properties.filter(p => {
+  if (filters.search) {
+    const q = filters.search.toLowerCase();
+    const match =
+      p.title?.toLowerCase().includes(q) ||
+      p.address?.toLowerCase().includes(q) ||
+      p.city?.toLowerCase().includes(q);
+    if (!match) return false;
+  }
+  if (filters.propertyType && p.propertyType !== filters.propertyType) return false;
+  if (filters.operationType && p.operationType !== filters.operationType) return false;
+  if (filters.minPrice && p.price < filters.minPrice) return false;
+  if (filters.maxPrice && p.price > filters.maxPrice) return false;
+  if (filters.minBedrooms && (p.bedrooms ?? 0) < filters.minBedrooms) return false;
+  return true;
+});
 
   // Verificamos si hay filtros activos
   const hasFilters = Object.values(filters).some(
@@ -121,10 +121,18 @@ export function HomePage(): React.ReactElement {
         <div>
           <h1 className="text-3xl font-bold">Propiedades Disponibles</h1>
           <p className="text-muted-foreground">
-            {properties.length} {properties.length === 1 ? 'propiedad encontrada' : 'propiedades encontradas'}
+          {visibleProperties.length} {visibleProperties.length === 1 ? 'propiedad encontrada' : 'propiedades encontradas'}
           </p>
         </div>
 
+{compare.selectedIds.length > 0 && (
+  <Button variant="outline" asChild>
+    <Link to="/compare">
+      <GitCompareArrows className="h-4 w-4 mr-2" />
+      Comparar ({compare.selectedIds.length}/3)
+    </Link>
+  </Button>
+)}
         <Button asChild>
           <Link to="/new">
             <Plus className="h-4 w-4 mr-2" />
@@ -236,14 +244,23 @@ export function HomePage(): React.ReactElement {
       </div>
 
       {/* Lista de propiedades */}
-      {properties.length > 0 ? (
+      {visibleProperties.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {properties.map((property) => (
-            <PropertyCard
-              key={property.id}
-              property={property}
-              onDelete={handleDelete}
-            />
+          {visibleProperties.map((property) => (
+              <div key={property.id}>
+                <PropertyCard
+                  property={property}
+                  onDelete={onDelete}
+                />
+                <div className="mt-2 flex justify-end">
+                  <CompareButton
+                    propertyId={property.id}
+                    isSelected={compare.isSelected(property.id)}
+                    isFull={compare.isFull}
+                    onToggle={compare.toggle}
+                  />
+                </div>
+              </div>
           ))}
         </div>
       ) : (
